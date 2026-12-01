@@ -1,7 +1,15 @@
-import { Link } from 'react-router-dom'
-import { LogOut } from 'lucide-react'
+import { Link, NavLink } from 'react-router-dom'
+import { BarChart3, CalendarDays, CalendarOff, HandCoins, LogOut, Package } from 'lucide-react'
 import Crown from './Crown'
 import { useAuth } from '../contexts/AuthContext'
+
+const NAV = [
+  { to: '/admin', label: 'Agendamentos', icon: CalendarDays, end: true },
+  { to: '/admin/devedores', label: 'Devedores', icon: HandCoins },
+  { to: '/admin/produtos', label: 'Produtos', icon: Package },
+  { to: '/admin/resultados', label: 'Resultados', icon: BarChart3 },
+  { to: '/admin/folgas', label: 'Folgas', icon: CalendarOff },
+]
 
 export default function AdminHeader() {
   const { user, signOut } = useAuth()
@@ -29,6 +37,25 @@ export default function AdminHeader() {
           </button>
         </div>
       </div>
+      <nav aria-label="Seções do painel" className="mx-auto max-w-5xl px-4 sm:px-6">
+        <ul className="-mb-px flex gap-1 overflow-x-auto">
+          {NAV.map(({ to, label, icon: Icon, end }) => (
+            <li key={to} className="shrink-0">
+              <NavLink
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold transition-colors ${
+                    isActive ? 'border-gold text-gold' : 'border-transparent text-cream-muted hover:text-gold'
+                  }`
+                }
+              >
+                <Icon size={16} /> {label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </header>
   )
 }

@@ -1,10 +1,32 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarDays, CalendarOff, Clock, Loader2, Phone, Scissors, Wallet } from 'lucide-react'
+import {
+  Ban,
+  CalendarDays,
+  CalendarOff,
+  Check,
+  CheckCircle2,
+  Clock,
+  HandCoins,
+  Loader2,
+  Phone,
+  Scissors,
+  UserX,
+  Wallet,
+  X,
+} from 'lucide-react'
 import AdminHeader from '../../components/AdminHeader'
-import { formatPrice, services } from '../../data/business'
+import { formatPrice } from '../../data/business'
+import { formatPhone, priceOf, whatsappChat } from '../../lib/format'
 import { addDays, formatLongDate, nowInSaoPaulo, timeToMinutes, weekdayOf } from '../../lib/schedule'
-import { purgePastAppointments, subscribeAppointmentsFrom, type Appointment } from '../../services/adminAppointments'
+import {
+  closeAppointment,
+  PENDING_DAYS,
+  purgePastAppointments,
+  subscribeAppointmentsFrom,
+  type Appointment,
+  type Outcome,
+} from '../../services/adminAppointments'
 
 type Filter = 'today' | 'week' | 'all'
 
@@ -14,25 +36,147 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'Todos' },
 ]
 
-const priceOf = (name: string) => services.find((s) => s.name === name)?.price ?? 0
+const whatsappTo = (phone: string, a: Appointment) =>
+  whatsappChat(
+    phone,
+    `Olá, ${a.name.split(' ')[0]}! Aqui é da Dos Reis Barbearia, sobre seu horário de ${a.service} em ${formatLongDate(a.date)} às ${a.time}.`,
+  )
 
-function formatPhone(d: string) {
-  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
-  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
-  return d
+const OUTCOME_MSG: Record<Outcome, string> = {
+  paid: 'pago, entrou no faturamento.',
+  owing: 'anotado na lista de devedores.',
+  noshow: 'marcado como não compareceu.',
+  cancel: 'agendamento cancelado, horário liberado.',
 }
 
-const whatsappTo = (phone: string, a: Appointment) =>
-  `https://wa.me/55${phone}?text=${encodeURIComponent(
-    `Olá, ${a.name.split(' ')[0]}! Aqui é da Dos Reis Barbearia, sobre seu horário de ${a.service} em ${formatLongDate(a.date)} às ${a.time}.`,
-  )}`
+const CONFIRM: Partial<Record<Outcome, (a: Appointment) => string>> = {
+  noshow: (a) => `Marcar que ${a.name} não compareceu? O agendamento será apagado.`,
+  cancel: (a) =>
+    `Cancelar o agendamento de ${a.name} (${a.service}, ${formatLongDate(a.date)} às ${a.time})?\n\nO horário fica livre para outro cliente. Se quiser, avise o cliente pelo WhatsApp.`,
+}
+
+/** Botões "Concluído" (abre: pagou, ficou devendo ou faltou) e "Cancelar". Valem para qualquer data. */
+function CloseActions({ a, onDone }: { a: Appointment; onDone: (msg: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState<Outcome | null>(null)
+
+  async function close(outcome: Outcome) {
+    const ask = CONFIRM[outcome]
+    if (ask && !window.confirm(ask(a))) return
+    setBusy(outcome)
+    try {
+      await closeAppointment(a, outcome, priceOf(a.service))
+      onDone(`${a.name}: ${OUTCOME_MSG[outcome]}`)
+    } catch (err) {
+      console.error(err)
+      alert('Não foi possível salvar. Verifique se as regras do Firestore foram publicadas.')
+      setBusy(null)
+    }
+  }
+
+  if (!open)
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex items-center gap-2 rounded-full bg-gold px-4 py-2 text-sm font-bold text-ink hover:bg-gold-light"
+        >
+          <CheckCircle2 size={16} /> Concluído
+        </button>
+        <button
+          type="button"
+          onClick={() => close('cancel')}
+          disabled={!!busy}
+          className="inline-flex items-center gap-2 rounded-full border border-ink-line px-3 py-2 text-sm font-semibold text-stone transition-colors hover:border-red-400/60 hover:text-red-300 disabled:opacity-50"
+        >
+          {busy === 'cancel' ? <Loader2 size={14} className="animate-spin" /> : <Ban size={14} />} Cancelar
+        </button>
+      </>
+    )
+
+  const base =
+    'inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50'
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 rounded-xl border border-gold/30 bg-ink p-2 sm:w-auto">
+      <span className="px-1 text-xs text-stone">O cliente pagou?</span>
+      <button
+        type="button"
+        disabled={!!busy}
+        onClick={() => close('paid')}
+        className={`${base} bg-gold text-ink hover:bg-gold-light`}
+      >
+        {busy === 'paid' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Pagou
+      </button>
+      <button
+        type="button"
+        disabled={!!busy}
+        onClick={() => close('owing')}
+        className={`${base} border border-amber-500/50 text-amber-200 hover:bg-amber-500/10`}
+      >
+        {busy === 'owing' ? <Loader2 size={14} className="animate-spin" /> : <HandCoins size={14} />} Ficou devendo
+      </button>
+      <button
+        type="button"
+        disabled={!!busy}
+        onClick={() => close('noshow')}
+        className={`${base} text-stone hover:text-red-300`}
+        title="Não compareceu"
+      >
+        {busy === 'noshow' ? <Loader2 size={14} className="animate-spin" /> : <UserX size={14} />} Faltou
+      </button>
+      <button
+        type="button"
+        disabled={!!busy}
+        onClick={() => setOpen(false)}
+        aria-label="Fechar opções"
+        title="Fechar"
+        className="rounded-full p-2 text-stone hover:text-cream"
+      >
+        <X size={14} />
+      </button>
+    </div>
+  )
+}
+
+function AppointmentCard({ a, onDone }: { a: Appointment; onDone: (msg: string) => void }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-ink-line bg-ink-soft p-4 sm:flex-row sm:flex-wrap sm:items-center">
+      <span className="w-fit rounded-lg bg-gold px-3 py-1.5 font-wide text-sm font-black text-ink">{a.time}</span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold">{a.name}</p>
+        <p className="text-sm text-cream-muted">
+          {a.service} · <span className="text-gold">{formatPrice(priceOf(a.service))}</span>
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href={`tel:+55${a.phone}`}
+          className="inline-flex items-center gap-2 rounded-full border border-ink-line px-3 py-2 text-sm text-cream-muted hover:border-gold hover:text-gold"
+        >
+          <Phone size={14} /> {formatPhone(a.phone)}
+        </a>
+        <a
+          href={whatsappTo(a.phone, a)}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-full bg-[#25D366]/15 px-3 py-2 text-sm font-semibold text-[#5ee08f] hover:bg-[#25D366]/25"
+        >
+          WhatsApp
+        </a>
+        <CloseActions a={a} onDone={onDone} />
+      </div>
+    </div>
+  )
+}
 
 export default function Dashboard() {
   const [filter, setFilter] = useState<Filter>('today')
   const [items, setItems] = useState<Appointment[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  // Atualiza o "agora" a cada minuto para esconder horários que já passaram
+  const [notice, setNotice] = useState('')
+  // Atualiza o "agora" a cada minuto para mover horários que já passaram
   const [now, setNow] = useState(nowInSaoPaulo)
 
   useEffect(() => {
@@ -43,7 +187,7 @@ export default function Dashboard() {
   const today = now.date
 
   // Limpeza automática: ao abrir o painel (e quando o dia vira), apaga do banco
-  // os agendamentos de dias que já passaram. Roda em segundo plano, sem travar a tela.
+  // horários de dias passados e agendamentos não confirmados há mais de PENDING_DAYS dias.
   useEffect(() => {
     purgePastAppointments(today)
       .then((count) => {
@@ -54,8 +198,9 @@ export default function Dashboard() {
 
   useEffect(() => {
     setLoading(true)
+    // Busca também os últimos dias para mostrar os que ainda esperam confirmação
     return subscribeAppointmentsFrom(
-      today,
+      addDays(today, -PENDING_DAYS),
       (data) => {
         setItems(data)
         setError('')
@@ -79,11 +224,20 @@ export default function Dashboard() {
   // Fim da semana atual (domingo)
   const weekEnd = addDays(today, (7 - weekdayOf(today)) % 7)
 
-  // Só os que ainda não venceram (hoje, apenas horários futuros)
-  const upcoming = useMemo(
-    () => items.filter((a) => a.date > today || timeToMinutes(a.time) > now.minutes),
-    [items, today, now.minutes],
-  )
+  const { awaiting, upcoming } = useMemo(() => {
+    const past = (a: Appointment) => a.date < today || (a.date === today && timeToMinutes(a.time) <= now.minutes)
+    return {
+      // Já passaram do horário e o barbeiro ainda não disse como terminou (mais recentes primeiro)
+      awaiting: items.filter(past).reverse(),
+      // Ainda não venceram
+      upcoming: items.filter((a) => !past(a)),
+    }
+  }, [items, today, now.minutes])
+
+  function showNotice(msg: string) {
+    setNotice(msg)
+    setTimeout(() => setNotice((n) => (n === msg ? '' : n)), 4000)
+  }
 
   const counts = {
     today: upcoming.filter((a) => a.date === today).length,
@@ -143,17 +297,53 @@ export default function Dashboard() {
           </div>
           <div className="rounded-2xl border border-ink-line bg-ink-soft p-5">
             <span className="flex items-center gap-2 text-sm text-stone">
-              <CalendarDays size={16} className="text-gold" /> Agendamentos ({FILTERS.find((f) => f.id === filter)?.label.toLowerCase()})
+              <CalendarDays size={16} className="text-gold" /> Agendamentos (
+              {FILTERS.find((f) => f.id === filter)?.label.toLowerCase()})
             </span>
             <p className="mt-2 font-wide text-xl font-black">{visible.length}</p>
           </div>
           <div className="rounded-2xl border border-ink-line bg-ink-soft p-5">
             <span className="flex items-center gap-2 text-sm text-stone">
-              <Wallet size={16} className="text-gold" /> Previsto ({FILTERS.find((f) => f.id === filter)?.label.toLowerCase()})
+              <Wallet size={16} className="text-gold" /> Previsto (
+              {FILTERS.find((f) => f.id === filter)?.label.toLowerCase()})
             </span>
             <p className="mt-2 font-wide text-xl font-black text-gold">{formatPrice(total)}</p>
           </div>
         </div>
+
+        {notice && (
+          <p role="status" className="mt-6 flex items-center gap-2 rounded-xl bg-gold/10 p-3 text-sm text-gold-light">
+            <CheckCircle2 size={16} className="shrink-0" /> {notice}
+          </p>
+        )}
+
+        {/* Aguardando confirmação */}
+        {!loading && !error && awaiting.length > 0 && (
+          <section className="mt-10">
+            <h2 className="mb-1 flex items-center justify-between gap-4 border-b border-gold/40 pb-2">
+              <span className="flex items-center gap-2 font-semibold text-gold">
+                <CheckCircle2 size={18} /> Aguardando confirmação
+              </span>
+              <span className="text-sm text-stone">{awaiting.length}</span>
+            </h2>
+            <p className="mb-3 text-xs text-stone">
+              Horários que já passaram. Marque como terminou cada atendimento. Os não confirmados são apagados
+              depois de {PENDING_DAYS} dias.
+            </p>
+            <ul className="flex flex-col gap-2">
+              {awaiting.map((a, i) => (
+                <li key={a.id} className="flex flex-col gap-1">
+                  {a.date !== today && awaiting[i - 1]?.date !== a.date && (
+                    <p className="mt-2 text-xs font-semibold text-stone first-letter:uppercase">
+                      {formatLongDate(a.date)}
+                    </p>
+                  )}
+                  <AppointmentCard a={a} onDone={showNotice} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* Filtros */}
         <div role="tablist" aria-label="Filtrar agendamentos" className="mt-10 flex gap-2 overflow-x-auto">
@@ -215,35 +405,8 @@ export default function Dashboard() {
                   </h2>
                   <ul className="flex flex-col gap-2">
                     {list.map((a) => (
-                      <li
-                        key={a.id}
-                        className="flex flex-col gap-3 rounded-xl border border-ink-line bg-ink-soft p-4 sm:flex-row sm:items-center"
-                      >
-                        <span className="w-fit rounded-lg bg-gold px-3 py-1.5 font-wide text-sm font-black text-ink">
-                          {a.time}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-semibold">{a.name}</p>
-                          <p className="text-sm text-cream-muted">
-                            {a.service} · <span className="text-gold">{formatPrice(priceOf(a.service))}</span>
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <a
-                            href={`tel:+55${a.phone}`}
-                            className="inline-flex items-center gap-2 rounded-full border border-ink-line px-3 py-2 text-sm text-cream-muted hover:border-gold hover:text-gold"
-                          >
-                            <Phone size={14} /> {formatPhone(a.phone)}
-                          </a>
-                          <a
-                            href={whatsappTo(a.phone, a)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="rounded-full bg-[#25D366]/15 px-3 py-2 text-sm font-semibold text-[#5ee08f] hover:bg-[#25D366]/25"
-                          >
-                            WhatsApp
-                          </a>
-                        </div>
+                      <li key={a.id}>
+                        <AppointmentCard a={a} onDone={showNotice} />
                       </li>
                     ))}
                   </ul>

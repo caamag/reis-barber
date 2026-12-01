@@ -28,7 +28,7 @@ function formatPhone(d: string) {
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Coroa da marca em vetor, centralizada em (cx, top). */
-function drawCrown(doc: jsPDF, cx: number, top: number, w: number) {
+export function drawCrown(doc: jsPDF, cx: number, top: number, w: number) {
   const s = w / 180 // o desenho original tem 180 de largura
   const p = (x: number, y: number): [number, number] => [cx - 90 * s + x * s, top + y * s]
   doc.setDrawColor(...GOLD)

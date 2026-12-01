@@ -1,5 +1,14 @@
-import { collection, getDocs, onSnapshot, query, where, writeBatch, type DocumentReference } from 'firebase/firestore'
+import { collection, doc, getDocs, onSnapshot, query, where, writeBatch, type DocumentReference } from 'firebase/firestore'
 import { db } from '../lib/firebase'
+import { addDays, slotId } from '../lib/schedule'
+import { addDebt } from './debts'
+import { addServiceRevenue, monthOf } from './stats'
+
+/**
+ * Agendamentos que já passaram ficam guardados por alguns dias esperando o barbeiro
+ * confirmar (Concluído / Não compareceu). Depois disso são apagados automaticamente.
+ */
+export const PENDING_DAYS = 7
 
 export type Appointment = {
   id: string
@@ -36,14 +45,14 @@ export function subscribeAppointmentsFrom(
 }
 
 /**
- * Apaga do banco tudo que é de dias anteriores a `today` (YYYY-MM-DD):
- * os agendamentos (dados do cliente) e os horários ocupados (slots).
- * Agendamentos de hoje são mantidos, mesmo os que já passaram do horário.
+ * Limpeza do banco:
+ *  - horários ocupados (slots) de dias anteriores a `today`;
+ *  - agendamentos não confirmados com mais de PENDING_DAYS dias.
  * Só funciona logado (regras do Firestore). Retorna quantos agendamentos foram apagados.
  */
 export async function purgePastAppointments(today: string): Promise<number> {
   const [appointments, slots] = await Promise.all([
-    getDocs(query(collection(db, 'appointments'), where('date', '<', today))),
+    getDocs(query(collection(db, 'appointments'), where('date', '<', addDays(today, -PENDING_DAYS)))),
     getDocs(query(collection(db, 'slots'), where('date', '<', today))),
   ])
 
@@ -57,4 +66,24 @@ export async function purgePastAppointments(today: string): Promise<number> {
     await batch.commit()
   }
   return appointments.size
+}
+
+export type Outcome = 'paid' | 'owing' | 'noshow' | 'cancel'
+
+/**
+ * Fecha um agendamento. Em todos os casos o agendamento é apagado (não guardamos histórico):
+ *  - paid:   soma o serviço no faturamento do mês do atendimento (stats/{YYYY-MM});
+ *  - owing:  joga o valor na lista de devedores (debts/{telefone});
+ *  - noshow: só apaga.
+ *  - cancel: apaga e também libera o horário (slot) para outro cliente agendar.
+ * Tudo num único batch: ou grava tudo, ou nada.
+ */
+export async function closeAppointment(a: Appointment, outcome: Outcome, price: number) {
+  const batch = writeBatch(db)
+  if (outcome === 'paid') addServiceRevenue(batch, monthOf(a.date), [{ service: a.service, value: price }])
+  if (outcome === 'owing')
+    addDebt(batch, { name: a.name, phone: a.phone }, { date: a.date, time: a.time, service: a.service, value: price })
+  batch.delete(doc(db, 'appointments', a.id))
+  if (outcome === 'cancel') batch.delete(doc(db, 'slots', slotId(a.date, a.time)))
+  await batch.commit()
 }
