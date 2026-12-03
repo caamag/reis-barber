@@ -148,6 +148,7 @@ function AppointmentCard({ a, onDone }: { a: Appointment; onDone: (msg: string) 
         <p className="text-sm text-cream-muted">
           {a.service} · <span className="text-gold">{formatPrice(priceOf(a.service))}</span>
         </p>
+        {a.email && <p className="truncate text-xs text-stone">{a.email}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <a

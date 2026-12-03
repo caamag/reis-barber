@@ -12,6 +12,9 @@ import {
 } from 'lucide-react'
 import AdminHeader from '../../components/AdminHeader'
 import DemoDataPanel from '../../components/DemoDataPanel'
+import HBarChart from '../../components/HBarChart'
+import ClientsReport from './ClientsReport'
+import { buildClientReport } from '../../lib/clientReport'
 import { formatPrice } from '../../data/business'
 import { formatPercent, monthLong, monthShort } from '../../lib/format'
 import { buildReport, niceMax, rank, type Ranked, type Report } from '../../lib/report'
@@ -48,7 +51,23 @@ function RevenueChart({ report }: { report: Report }) {
   const max = niceMax(Math.max(...report.rows.map((r) => r.total), 0))
   const ticks = [0, 1, 2, 3, 4].map((i) => (max * i) / 4)
   return (
-    <div className="relative mt-6 h-64 pl-14">
+    <>
+    {/* Celular: barras horizontais, mês mais recente primeiro */}
+    <div className="sm:hidden">
+      <HBarChart
+        max={max}
+        rows={[...report.rows].reverse().map((r) => ({
+          key: r.month,
+          label: monthShort(r.month),
+          total: formatPrice(r.total),
+          segments: [
+            { label: 'Serviços', value: r.services.v, color: C_SERVICES, text: formatPrice(r.services.v) },
+            { label: 'Produtos', value: r.products.v, color: C_PRODUCTS, text: formatPrice(r.products.v) },
+          ],
+        }))}
+      />
+    </div>
+    <div className="relative mt-6 hidden h-64 pl-14 sm:block">
       {/* grade */}
       <div className="pointer-events-none absolute inset-y-0 right-0 left-14 bottom-6">
         {ticks.map((t) => (
@@ -109,6 +128,7 @@ function RevenueChart({ report }: { report: Report }) {
         })}
       </div>
     </div>
+    </>
   )
 }
 
@@ -117,7 +137,35 @@ function GrowthChart({ report }: { report: Report }) {
   const values = report.rows.map((r) => r.growth)
   const maxAbs = Math.max(10, ...values.map((v) => Math.abs(v ?? 0)))
   return (
-    <div className="mt-6 flex h-48">
+    <>
+    {/* Celular: barras horizontais saindo do centro (direita = cresceu, esquerda = caiu) */}
+    <ul className="mt-5 flex flex-col gap-2 sm:hidden">
+      {[...report.rows].reverse().map((r) => {
+        const g = r.growth
+        const w = g === null ? 0 : (Math.abs(g) / maxAbs) * 50
+        return (
+          <li key={r.month} className="flex items-center gap-3">
+            <span className="w-12 shrink-0 text-xs text-stone">{monthShort(r.month)}</span>
+            <div className="relative h-4 flex-1">
+              <div className="absolute inset-y-0 left-1/2 border-l border-ink-line" />
+              {g !== null && w > 0 && (
+                <div
+                  className={`absolute inset-y-0 ${g >= 0 ? 'left-1/2 rounded-r-[4px]' : 'right-1/2 rounded-l-[4px]'}`}
+                  style={{ width: `${Math.max(w, 1)}%`, background: g >= 0 ? C_UP : C_DOWN }}
+                />
+              )}
+            </div>
+            <span
+              className="w-14 shrink-0 text-right text-xs font-semibold"
+              style={{ color: g === null ? undefined : g >= 0 ? C_UP : C_DOWN }}
+            >
+              {g === null ? <span className="text-stone">—</span> : formatPercent(g)}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+    <div className="mt-6 hidden h-48 sm:flex">
       {report.rows.map((r, i) => {
         const g = r.growth
         const h = g === null ? 0 : (Math.abs(g) / maxAbs) * 50
@@ -152,6 +200,7 @@ function GrowthChart({ report }: { report: Report }) {
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -202,6 +251,7 @@ export default function Reports() {
   const [period, setPeriod] = useState<'all' | string>('all')
   const [exporting, setExporting] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const [tab, setTab] = useState<'revenue' | 'clients'>('revenue')
 
   useEffect(() => {
     // Em segundo plano: apaga meses com mais de 12 meses para não acumular dados no banco
@@ -231,6 +281,7 @@ export default function Reports() {
   )
 
   const report = useMemo(() => buildReport(stats, months), [stats, months])
+  const clientReport = useMemo(() => buildClientReport(stats, months), [stats, months])
   const breakdown = useMemo(
     () => (period === 'all' ? { services: report.services, products: report.products } : rank(stats.filter((s) => s.month === period))),
     [period, report, stats],
@@ -244,7 +295,7 @@ export default function Reports() {
     setExporting(true)
     try {
       const { downloadReportPdf } = await import('../../lib/reportPdf')
-      downloadReportPdf(report, debtTotal)
+      downloadReportPdf(report, debtTotal, clientReport)
     } catch (err) {
       console.error(err)
       alert('Não foi possível gerar o PDF.')
@@ -285,6 +336,32 @@ export default function Reports() {
         ) : error ? (
           <p className="mt-8 rounded-xl bg-red-500/10 p-4 text-sm text-red-300">{error}</p>
         ) : (
+          <>
+            <div role="tablist" aria-label="Tipo de relatório" className="mt-8 grid w-full grid-cols-2 gap-1 rounded-full bg-ink-soft p-1 sm:w-80">
+              {(
+                [
+                  ['revenue', 'Faturamento'],
+                  ['clients', 'Clientes'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => setTab(id)}
+                  className={`rounded-full py-2 text-sm font-semibold transition-colors ${
+                    tab === id ? 'bg-gold text-ink' : 'text-cream-muted hover:text-gold'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'clients' ? (
+              <ClientsReport report={clientReport} />
+            ) : (
           <>
             {/* Destaques */}
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -427,11 +504,9 @@ export default function Reports() {
                   </tbody>
                 </table>
               </div>
-              <p className="mt-4 text-xs text-stone">
-                Para economizar espaço no banco, guardamos só os totais de cada mês e apenas dos últimos 12 meses. Os
-                meses mais antigos são apagados automaticamente; baixe o PDF se quiser guardá-los.
-              </p>
             </section>
+          </>
+            )}
           </>
         )}
       </main>

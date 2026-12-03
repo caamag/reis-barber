@@ -2,10 +2,6 @@ import { useState } from 'react'
 import { FlaskConical, Loader2, Trash2 } from 'lucide-react'
 import { nowInSaoPaulo } from '../lib/schedule'
 
-/**
- * Painel de dados de exemplo. Só é exibido em desenvolvimento (`npm run dev`);
- * no site publicado (build) ele não aparece.
- */
 export default function DemoDataPanel({ onChange }: { onChange: () => void }) {
   const [busy, setBusy] = useState<'seed' | 'clear' | null>(null)
   const [msg, setMsg] = useState('')
@@ -13,7 +9,7 @@ export default function DemoDataPanel({ onChange }: { onChange: () => void }) {
   async function run(kind: 'seed' | 'clear') {
     const question =
       kind === 'seed'
-        ? 'Gerar dados de exemplo?\n\nCria 6 produtos, 3 devedores e 12 meses de faturamento fictício. Os valores são SOMADOS ao faturamento que já existe.'
+        ? 'Gerar dados de exemplo?\n\nCria 6 produtos, 3 devedores, 48 clientes e 12 meses de faturamento fictício. Os valores são SOMADOS ao faturamento que já existe.'
         : 'Apagar dados de exemplo?\n\nRemove os produtos e devedores de exemplo e APAGA TODO o faturamento guardado (inclusive o real). Não dá para desfazer.'
     if (!window.confirm(question)) return
     setBusy(kind)

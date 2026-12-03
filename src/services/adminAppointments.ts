@@ -2,7 +2,7 @@ import { collection, doc, getDocs, onSnapshot, query, where, writeBatch, type Do
 import { db } from '../lib/firebase'
 import { addDays, slotId } from '../lib/schedule'
 import { addDebt } from './debts'
-import { addServiceRevenue, monthOf } from './stats'
+import { addServiceRevenue, clientVisitFields, monthOf } from './stats'
 
 /**
  * Agendamentos que já passaram ficam guardados por alguns dias esperando o barbeiro
@@ -14,6 +14,7 @@ export type Appointment = {
   id: string
   name: string
   phone: string
+  email?: string // agendamentos antigos não têm
   service: string
   date: string // YYYY-MM-DD
   time: string // HH:mm
@@ -74,15 +75,19 @@ export type Outcome = 'paid' | 'owing' | 'noshow' | 'cancel'
  * Fecha um agendamento. Em todos os casos o agendamento é apagado (não guardamos histórico):
  *  - paid:   soma o serviço no faturamento do mês do atendimento (stats/{YYYY-MM});
  *  - owing:  joga o valor na lista de devedores (debts/{telefone});
+ *  - paid e owing também contam uma visita do cliente no mês do atendimento (relatório de clientes);
  *  - noshow: só apaga.
  *  - cancel: apaga e também libera o horário (slot) para outro cliente agendar.
  * Tudo num único batch: ou grava tudo, ou nada.
  */
 export async function closeAppointment(a: Appointment, outcome: Outcome, price: number) {
   const batch = writeBatch(db)
-  if (outcome === 'paid') addServiceRevenue(batch, monthOf(a.date), [{ service: a.service, value: price }])
-  if (outcome === 'owing')
+  const visit = clientVisitFields(a)
+  if (outcome === 'paid') addServiceRevenue(batch, monthOf(a.date), [{ service: a.service, value: price }], visit)
+  if (outcome === 'owing') {
+    addServiceRevenue(batch, monthOf(a.date), [], visit) // só a visita; o valor entra quando ele pagar
     addDebt(batch, { name: a.name, phone: a.phone }, { date: a.date, time: a.time, service: a.service, value: price })
+  }
   batch.delete(doc(db, 'appointments', a.id))
   if (outcome === 'cancel') batch.delete(doc(db, 'slots', slotId(a.date, a.time)))
   await batch.commit()

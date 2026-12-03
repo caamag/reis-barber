@@ -10,7 +10,7 @@ import { slotId } from '../lib/schedule'
  *   { date, time, appointmentId, createdAt }
  *
  * appointments/{autoId}       → privado (só admin lê). Dados do cliente.
- *   { name, phone, service, date, time, slotId, status, createdAt }
+ *   { name, phone, email, service, date, time, slotId, status, createdAt }
  *
  * O id do slot é a própria data+hora. As regras do Firestore só permitem CRIAR um slot,
  * nunca sobrescrever. Então, se dois clientes tentarem o mesmo horário ao mesmo tempo,
@@ -20,6 +20,7 @@ import { slotId } from '../lib/schedule'
 export type NewAppointment = {
   name: string
   phone: string // só dígitos, ex: 11989323392
+  email: string // minúsculo, sem espaços
   service: string
   date: string // YYYY-MM-DD
   time: string // HH:mm
@@ -52,6 +53,7 @@ export async function createAppointment(data: NewAppointment): Promise<string> {
   batch.set(appointmentRef, {
     name: data.name,
     phone: data.phone,
+    email: data.email,
     service: data.service,
     date: data.date,
     time: data.time,

@@ -5,7 +5,7 @@ import { lastMonths } from '../services/stats'
 
 /*
  * DADOS DE EXEMPLO (só aparece com `npm run dev`, nunca no site publicado).
- * Cria produtos, devedores e 12 meses de faturamento para visualizar os gráficos.
+ * Cria produtos, devedores, clientes e 12 meses de faturamento para visualizar os gráficos.
  *  - produtos: ids começando com "demo-"
  *  - devedores: telefones 1190000000X
  *  - faturamento: soma (increment) em stats/{mês}, sem apagar o que já existe
@@ -62,6 +62,22 @@ export async function seedDemoData(today: string) {
   }
   const dayOfMonth = Number(today.slice(8, 10))
 
+  // Clientes de exemplo com perfis diferentes: fiéis, recorrentes, só 1 mês e sumidos
+  const FIRST = ['João', 'Pedro', 'Mateus', 'Gabriel', 'Bruno', 'Thiago', 'André', 'Felipe', 'Gustavo', 'Henrique', 'Igor', 'Caio', 'Vitor', 'Leandro', 'Marcos', 'Renato', 'Samuel', 'Daniel', 'Eduardo', 'Otávio']
+  const LAST = ['Silva', 'Santos', 'Oliveira', 'Lima', 'Costa', 'Pereira', 'Almeida', 'Ribeiro', 'Carvalho', 'Gomes']
+  const profiles = ['fiel', 'fiel', 'fiel', 'rec', 'rec', 'rec', 'rec', 'once', 'once', 'away'] as const
+  const demoClients = Array.from({ length: 48 }, (_, k) => {
+    const name = `${FIRST[k % FIRST.length]} ${LAST[(k * 7) % LAST.length]}`
+    const phone = `119000${String(1000 + k).padStart(5, '0')}`
+    return {
+      phone,
+      name: `${name} (exemplo)`,
+      email: `${name.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(' ', '.')}${k}@exemplo.com`,
+      profile: profiles[k % profiles.length],
+      start: Math.floor(rand() * 10), // mês em que começou a vir
+    }
+  })
+
   const batch = writeBatch(db)
 
   months.forEach((month, i) => {
@@ -79,7 +95,20 @@ export async function seedDemoData(today: string) {
       const n = Math.round((p.price > 50 ? 1.5 : 4) * trend * season * partial * rand() * 1.6)
       if (n > 0) prod[p.id] = { name: p.name, n: increment(n), v: increment(n * p.price) }
     }
-    batch.set(doc(db, 'stats', month), { month, services: svc, products: prod }, { merge: true })
+    const clients: Record<string, { name: string; email: string; n: ReturnType<typeof increment> }> = {}
+    for (const c of demoClients) {
+      const chance =
+        i < c.start ? 0
+        : c.profile === 'fiel' ? 0.9
+        : c.profile === 'rec' ? 0.45
+        : c.profile === 'away' ? (i < months.length - 3 ? 0.8 : 0)
+        : i === c.start ? 1 : 0
+      if (rand() < chance * partial || (c.profile === 'once' && i === c.start)) {
+        const n = c.profile === 'fiel' && rand() < 0.35 ? 2 : 1
+        clients[c.phone] = { name: c.name, email: c.email, n: increment(n) }
+      }
+    }
+    batch.set(doc(db, 'stats', month), { month, services: svc, products: prod, clients }, { merge: true })
   })
 
   for (const { id, ...p } of DEMO_PRODUCTS) batch.set(doc(db, 'products', id), p)

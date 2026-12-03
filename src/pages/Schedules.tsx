@@ -12,6 +12,8 @@ import { createAppointment, fetchTakenTimes, SlotTakenError } from '../services/
 import { fetchDaysOffFrom } from '../services/daysOff'
 
 const onlyDigits = (v: string) => v.replace(/\D/g, '').slice(0, 11)
+// Mesmo formato exigido pelas regras do Firestore
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function maskPhone(v: string) {
   const d = onlyDigits(v)
@@ -61,6 +63,7 @@ export default function Schedules() {
   const [time, setTime] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
 
   const [taken, setTaken] = useState<Set<string>>(new Set())
   const [loadingTimes, setLoadingTimes] = useState(false)
@@ -94,7 +97,9 @@ export default function Schedules() {
   const phoneDigits = onlyDigits(phone)
   const nameOk = name.trim().length >= 2
   const phoneOk = phoneDigits.length >= 10
-  const canSubmit = Boolean(service && date && time && nameOk && phoneOk) && !submitting
+  const emailClean = email.trim().toLowerCase()
+  const emailOk = EMAIL_RE.test(emailClean) && emailClean.length <= 120
+  const canSubmit = Boolean(service && date && time && nameOk && phoneOk && emailOk) && !submitting
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -102,7 +107,7 @@ export default function Schedules() {
     setSubmitting(true)
     setError('')
     try {
-      const id = await createAppointment({ name: name.trim(), phone: phoneDigits, service, date, time })
+      const id = await createAppointment({ name: name.trim(), phone: phoneDigits, email: emailClean, service, date, time })
       setConfirmed({ id, name: name.trim(), phone: phoneDigits, service, date, time })
       window.scrollTo({ top: 0 })
     } catch (err) {
@@ -362,6 +367,21 @@ export default function Schedules() {
                           className="rounded-lg border border-ink-line bg-ink-soft px-4 py-3 outline-none placeholder:text-stone/60 focus:border-gold"
                         />
                       </label>
+                      <label className="flex flex-col gap-2 sm:col-span-2">
+                        <span className="text-sm text-cream-muted">E-mail</span>
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          inputMode="email"
+                          maxLength={120}
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="voce@email.com"
+                          aria-invalid={email.length > 0 && !emailOk}
+                          className="rounded-lg border border-ink-line bg-ink-soft px-4 py-3 outline-none placeholder:text-stone/60 focus:border-gold aria-[invalid=true]:border-red-400/60"
+                        />
+                      </label>
                     </div>
                   </fieldset>
                 </div>
@@ -415,7 +435,9 @@ export default function Schedules() {
                           ? 'Escolha um horário'
                           : !nameOk
                             ? 'Informe seu nome completo'
-                            : 'Informe um telefone válido'}
+                            : !phoneOk
+                              ? 'Informe um telefone válido'
+                              : 'Informe um e-mail válido'}
                     </p>
                   )}
                 </aside>

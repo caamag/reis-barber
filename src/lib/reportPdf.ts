@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf'
 import { business, formatPrice } from '../data/business'
-import { formatPercent, monthLong, monthShort } from './format'
+import { formatPercent, formatPhone, monthLong, monthShort } from './format'
+import { SEGMENT_LABEL, type ClientReport } from './clientReport'
 import { drawCrown } from './receipt'
 import { niceMax, type Ranked, type Report } from './report'
 
@@ -20,7 +21,7 @@ const DOWN: [number, number, number] = [180, 60, 60]
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Relatório de faturamento dos últimos 12 meses (A4 retrato). */
-export function buildReportPdf(report: Report, debtTotal: number): jsPDF {
+export function buildReportPdf(report: Report, debtTotal: number, clients?: ClientReport): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const W = doc.internal.pageSize.getWidth() // 210
   const H = doc.internal.pageSize.getHeight() // 297
@@ -230,6 +231,9 @@ export function buildReportPdf(report: Report, debtTotal: number): jsPDF {
   y += 8
   rankingTable(doc, 'Produtos vendidos', report.products, PRODUCTS, M, y, W)
 
+  // ---------- Clientes (página 3) ----------
+  if (clients && clients.clients.length > 0) clientsPage(doc, clients, M, W)
+
   // ---------- Rodapé em todas as páginas ----------
   const pages = doc.getNumberOfPages()
   const generated = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
@@ -293,7 +297,113 @@ function rankingTable(
   return y
 }
 
-export function downloadReportPdf(report: Report, debtTotal: number) {
+function clientsPage(doc: jsPDF, c: ClientReport, M: number, W: number) {
+  doc.addPage()
+  let y = 20
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(13)
+  doc.setTextColor(...INK)
+  doc.text('Clientes e recorrência', M, y)
+  y += 8
+
+  const kpis: [string, string][] = [
+    ['Clientes atendidos', String(c.totals.clients)],
+    ['Atendimentos', String(c.totals.visits)],
+    ['Taxa de retorno', `${Math.round(c.totals.returningRate)}%`],
+    ['Visitas por cliente', c.totals.avgVisits.toLocaleString('pt-BR', { maximumFractionDigits: 1 })],
+  ]
+  const gap = 4
+  const boxW = (W - 2 * M - gap * 3) / 4
+  kpis.forEach(([label, value], i) => {
+    const x = M + i * (boxW + gap)
+    doc.setFillColor(...SOFT)
+    doc.roundedRect(x, y, boxW, 17, 2, 2, 'F')
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7)
+    doc.setTextColor(...STONE)
+    doc.text(label.toUpperCase(), x + 4, y + 6)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(12)
+    doc.setTextColor(...INK)
+    doc.text(value, x + 4, y + 13)
+  })
+  y += 25
+
+  // Clientes por mês
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(10)
+  doc.text('Clientes por mês (primeira vez / voltaram)', M, y)
+  y += 5
+  const colW = (W - 2 * M) / c.perMonth.length
+  c.perMonth.forEach((m, i) => {
+    const x = M + i * colW
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.5)
+    doc.setTextColor(...STONE)
+    doc.text(monthShort(m.month), x + colW / 2, y + 3, { align: 'center' })
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.setTextColor(...INK)
+    doc.text(String(m.unique), x + colW / 2, y + 8.5, { align: 'center' })
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.5)
+    doc.setTextColor(...STONE)
+    doc.text(`${m.fresh} / ${m.returning}`, x + colW / 2, y + 12.5, { align: 'center' })
+  })
+  y += 20
+
+  // Tabela de clientes
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(10)
+  doc.setTextColor(...INK)
+  doc.text('Clientes que mais vieram', M, y)
+  y += 4
+  const cols = [
+    { label: 'Cliente', x: M + 2, align: 'left' as const },
+    { label: 'Telefone', x: M + 70, align: 'left' as const },
+    { label: 'Visitas', x: M + 122, align: 'right' as const },
+    { label: 'Meses', x: M + 138, align: 'right' as const },
+    { label: 'Última', x: M + 156, align: 'right' as const },
+    { label: 'Grupo', x: W - M - 2, align: 'right' as const },
+  ]
+  const header = () => {
+    doc.setFillColor(...INK)
+    doc.rect(M, y, W - 2 * M, 7, 'F')
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(7.5)
+    doc.setTextColor(...CREAM)
+    cols.forEach((col) => doc.text(col.label, col.x, y + 4.8, { align: col.align }))
+    y += 7
+  }
+  header()
+  c.clients.slice(0, 80).forEach((cl, i) => {
+    if (y > 280) {
+      doc.addPage()
+      y = 20
+      header()
+    }
+    if (i % 2 === 1) {
+      doc.setFillColor(...SOFT)
+      doc.rect(M, y, W - 2 * M, 6, 'F')
+    }
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8)
+    doc.setTextColor(...INK)
+    const group = SEGMENT_LABEL[cl.segment] + (cl.away ? ' · sumido' : '')
+    const vals = [cl.name, formatPhone(cl.id), String(cl.total), String(cl.monthsActive), monthShort(c.months[cl.lastIdx]), group]
+    vals.forEach((v, j) =>
+      doc.text(v, cols[j].x, y + 4.2, { align: cols[j].align, maxWidth: j === 0 ? 64 : undefined }),
+    )
+    y += 6
+  })
+  if (c.clients.length > 80) {
+    doc.setFontSize(7)
+    doc.setTextColor(...STONE)
+    doc.text(`+ ${c.clients.length - 80} clientes não listados.`, M, y + 5)
+  }
+}
+
+export function downloadReportPdf(report: Report, debtTotal: number, clients?: ClientReport) {
   const last = report.months[report.months.length - 1]
-  buildReportPdf(report, debtTotal).save(`faturamento-dos-reis-${report.months[0]}-a-${last}.pdf`)
+  buildReportPdf(report, debtTotal, clients).save(`faturamento-dos-reis-${report.months[0]}-a-${last}.pdf`)
 }

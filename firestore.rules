@@ -61,10 +61,13 @@ service cloud.firestore {
     }
 
     function validAppointment(id, d) {
-      return d.keys().hasOnly(['name', 'phone', 'service', 'date', 'time', 'slotId', 'status', 'createdAt'])
+      return d.keys().hasOnly(['name', 'phone', 'email', 'service', 'date', 'time', 'slotId', 'status', 'createdAt'])
         && d.keys().hasAll(['name', 'phone', 'service', 'date', 'time', 'slotId', 'status', 'createdAt'])
         && d.name is string && d.name.size() >= 2 && d.name.size() <= 80
         && d.phone is string && d.phone.matches('^[0-9]{10,11}$')
+        // E-mail: o site exige. Aqui ele é validado quando vem; para torná-lo obrigatório também
+        // no banco, adicione 'email' na lista do hasAll acima (depois que o site novo estiver no ar).
+        && (!('email' in d) || (d.email is string && d.email.size() <= 120 && d.email.matches('^[^ @]+@[^ @]+[.][^ @]+$')))
         && d['service'] in serviceNames()   // "service" é palavra reservada nas regras; por isso o acesso com colchetes
         && d.status == 'scheduled'
         && d.date is string && d.time is string
@@ -85,7 +88,7 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && month.matches('^[0-9]{4}-[0-9]{2}$')
         && request.resource.data.month == month
-        && request.resource.data.keys().hasOnly(['month', 'services', 'products']);
+        && request.resource.data.keys().hasOnly(['month', 'services', 'products', 'clients']);
     }
 
     // Clientes que saíram devendo (id = telefone). Só admin.
